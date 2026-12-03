@@ -4,6 +4,12 @@ O amarelo puro não tem contraste como cor de texto em fundo claro, então ele a
 faixas, detalhes e botões (com texto escuro); os textos de destaque usam o vermelho.
 """
 
+from pathlib import Path
+
+ASSETS = Path(__file__).resolve().parent / "assets"
+ARROW_DOWN = (ASSETS / "arrow_down.png").as_posix()
+ARROW_DOWN_HOVER = (ASSETS / "arrow_down_hover.png").as_posix()
+
 RED = "#D3203B"
 RED_DARK = "#A8162E"
 RED_DEEP = "#7F0F22"
@@ -95,11 +101,38 @@ QLineEdit, QComboBox, QDateEdit, QDoubleSpinBox {{
 QLineEdit:hover, QComboBox:hover, QDateEdit:hover, QDoubleSpinBox:hover {{ border: 1px solid #D4C193; }}
 QLineEdit:focus, QComboBox:focus, QDateEdit:focus, QDoubleSpinBox:focus {{ border: 2px solid {RED}; padding: 8px 10px; }}
 QLineEdit:disabled, QComboBox:disabled {{ background: #F3EFE6; color: #A99F90; }}
-QComboBox::drop-down {{ border: 0; width: 26px; }}
-QComboBox QAbstractItemView {{
-    background: #FFFFFF; border: 1px solid #E3D8C0; outline: 0;
-    selection-background-color: {YELLOW_SOFT}; selection-color: {RED_DEEP};
+QComboBox::drop-down, QDateEdit::drop-down {{
+    subcontrol-origin: padding; subcontrol-position: center right; border: 0; width: 30px;
 }}
+QComboBox::down-arrow, QDateEdit::down-arrow {{ image: url("{ARROW_DOWN}"); width: 14px; height: 14px; }}
+QComboBox::down-arrow:hover, QDateEdit::down-arrow:hover {{ image: url("{ARROW_DOWN_HOVER}"); }}
+QComboBox QAbstractItemView {{
+    background: #FFFFFF; color: {INK}; border: 1px solid #F0D58A; border-radius: 8px;
+    outline: 0; padding: 4px;
+}}
+QComboBox QAbstractItemView::item {{ min-height: 34px; padding: 2px 12px; border-radius: 7px; }}
+QComboBox QAbstractItemView::item:hover {{ background: {YELLOW_SOFT}; color: {RED_DEEP}; }}
+QComboBox QAbstractItemView::item:selected {{ background: {YELLOW}; color: {RED_DEEP}; font-weight: 700; }}
+QDoubleSpinBox {{ padding-right: 11px; }}
+
+/* ---------- Calendário (popup do campo de data) ---------- */
+QCalendarWidget {{ background: #FFFFFF; border: 1px solid #F0D58A; border-radius: 10px; }}
+QCalendarWidget QWidget {{ background: #FFFFFF; color: {INK}; }}
+QCalendarWidget QWidget#qt_calendar_navigationbar {{ background: {YELLOW_SOFT}; border-bottom: 2px solid {YELLOW}; }}
+QCalendarWidget QToolButton {{
+    background: transparent; color: {RED_DARK}; font-weight: 800; border: 0;
+    border-radius: 8px; padding: 6px 10px; margin: 4px 2px; min-width: 0;
+}}
+QCalendarWidget QToolButton:hover {{ background: {YELLOW}; color: {RED_DEEP}; }}
+QCalendarWidget QToolButton::menu-indicator {{ image: none; }}
+QCalendarWidget QMenu {{ background: #FFFFFF; border: 1px solid #F0D58A; }}
+QCalendarWidget QMenu::item:selected {{ background: {YELLOW_SOFT}; color: {RED_DEEP}; }}
+QCalendarWidget QSpinBox {{ background: #FFFFFF; border: 1px solid #E3D8C0; border-radius: 6px; padding: 2px 6px; }}
+QCalendarWidget QAbstractItemView:enabled {{
+    background: #FFFFFF; color: {INK}; outline: 0;
+    selection-background-color: {RED}; selection-color: #FFFFFF;
+}}
+QCalendarWidget QAbstractItemView:disabled {{ color: #BDB19B; }}
 
 /* ---------- Botões ---------- */
 QPushButton {{
@@ -115,6 +148,15 @@ QPushButton#primaryButton:disabled {{ background: #E5C2C7; color: #FFFFFF; }}
 QPushButton#secondaryButton {{ background: #FFFFFF; color: {RED_DARK}; border: 1px solid #E3C6CB; }}
 QPushButton#secondaryButton:hover {{ background: #FFF3F4; border: 1px solid {RED}; }}
 QPushButton#secondaryButton:disabled {{ color: #C9B0B4; border: 1px solid #EEE3E4; }}
+QPushButton#chipButton, QPushButton#chipNegative {{
+    border: 0; border-radius: 8px; padding: 6px 0; min-width: 0; font-size: 9pt; font-weight: 800;
+}}
+QPushButton#chipButton {{ background: {YELLOW_SOFT}; color: {RED_DEEP}; }}
+QPushButton#chipButton:hover {{ background: {YELLOW}; }}
+QPushButton#chipButton:pressed {{ background: #F2B400; }}
+QPushButton#chipNegative {{ background: #FFE3E7; color: {RED_DARK}; }}
+QPushButton#chipNegative:hover {{ background: #FFC2CB; }}
+QPushButton#chipNegative:pressed {{ background: #FFA9B6; }}
 
 /* ---------- Tabelas ---------- */
 QTableWidget {{
@@ -122,11 +164,12 @@ QTableWidget {{
     border: 1px solid {LINE}; border-radius: 12px; padding: 4px; outline: 0;
     selection-background-color: {YELLOW_SOFT}; selection-color: {RED_DEEP};
 }}
-QTableWidget::item {{ padding: 8px; border: 0; }}
+QTableWidget::item {{ padding: 8px 14px; border: 0; }}
+QTableWidget::item:hover {{ background: #FFF6D8; }}
 QHeaderView {{ background: transparent; }}
 QHeaderView::section {{
     background: {YELLOW_SOFT}; color: {GOLD}; border: 0; border-bottom: 2px solid {YELLOW};
-    padding: 11px 8px; font-size: 8pt; font-weight: 800;
+    padding: 11px 14px; font-size: 8pt; font-weight: 800;
 }}
 QTableCornerButton::section {{ background: {YELLOW_SOFT}; border: 0; }}
 

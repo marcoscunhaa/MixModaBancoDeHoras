@@ -4,14 +4,18 @@ import uuid
 from datetime import date, datetime
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QDate
-from PySide6.QtGui import QColor, QPalette
+from PySide6.QtCore import (
+    Qt, QDate, QEasingCurve, QEvent, QObject, QPropertyAnimation, QVariantAnimation,
+    QAbstractAnimation
+)
+from PySide6.QtGui import QColor, QPalette, QTextCharFormat
 from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QGridLayout,
     QLabel, QPushButton, QFrame, QLineEdit, QComboBox, QDoubleSpinBox,
     QDateEdit, QTableWidget, QTableWidgetItem, QHeaderView, QMessageBox,
     QDialog, QDialogButtonBox, QFileDialog, QAbstractItemView, QStackedWidget,
-    QButtonGroup
+    QButtonGroup, QListView, QCalendarWidget, QAbstractSpinBox,
+    QGraphicsDropShadowEffect, QGraphicsOpacityEffect
 )
 
 import theme
@@ -82,7 +86,101 @@ def make_button(text, object_name="", on_click=None):
     button.setCursor(Qt.CursorShape.PointingHandCursor)
     if on_click is not None:
         button.clicked.connect(lambda checked=False: on_click())
+    if object_name == "primaryButton":
+        HoverShadow(button, color=theme.RED, alpha=95, blur=10, y=2, hover_blur=24, hover_y=6)
+    elif object_name == "exportButton":
+        HoverShadow(button, color=theme.RED_DEEP, alpha=110, blur=10, y=2, hover_blur=26, hover_y=6)
     return button
+
+
+def make_combo():
+    """Select com lista clara e estilizável (QListView) e cursor de clique."""
+    combo = QComboBox()
+    combo.setView(QListView())
+    combo.setMaxVisibleItems(10)
+    combo.setCursor(Qt.CursorShape.PointingHandCursor)
+    return combo
+
+
+class HoverShadow(QObject):
+    """Sombra leve que cresce e sobe um pouco quando o mouse passa por cima do widget."""
+
+    def __init__(self, widget, color="#7A5A12", alpha=40, blur=18, y=3, hover_blur=34, hover_y=9):
+        super().__init__(widget)
+        self.rest = (blur, y)
+        self.hover = (hover_blur, hover_y)
+        self.effect = QGraphicsDropShadowEffect(widget)
+        shade = QColor(color)
+        shade.setAlpha(alpha)
+        self.effect.setColor(shade)
+        self.effect.setBlurRadius(blur)
+        self.effect.setOffset(0, y)
+        widget.setGraphicsEffect(self.effect)
+        self.blur_anim = QPropertyAnimation(self.effect, b"blurRadius", self)
+        self.y_anim = QPropertyAnimation(self.effect, b"yOffset", self)
+        for anim in (self.blur_anim, self.y_anim):
+            anim.setDuration(180)
+            anim.setEasingCurve(QEasingCurve.Type.OutCubic)
+        widget.installEventFilter(self)
+
+    def eventFilter(self, obj, event):
+        kind = event.type()
+        if kind == QEvent.Type.Enter:
+            self.animate(*self.hover)
+        elif kind == QEvent.Type.Leave:
+            self.animate(*self.rest)
+        return False
+
+    def animate(self, blur, y):
+        for anim, target in ((self.blur_anim, blur), (self.y_anim, y)):
+            anim.stop()
+            anim.setEndValue(float(target))
+            anim.start()
+
+
+class CountUp(QObject):
+    """Faz o número de um cartão 'contar' do valor anterior até o novo."""
+
+    def __init__(self, label, formatter, colored=False):
+        super().__init__(label)
+        self.label = label
+        self.formatter = formatter
+        self.colored = colored
+        self.current = 0.0
+        self.anim = QVariantAnimation(self)
+        self.anim.setDuration(550)
+        self.anim.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self.anim.valueChanged.connect(self.step)
+
+    def step(self, value):
+        self.current = float(value)
+        self.label.setText(self.formatter(self.current))
+
+    def go(self, target):
+        target = float(target)
+        if self.colored:
+            self.label.setStyleSheet(f"color: {tone_color(target)};")
+        self.anim.stop()
+        if abs(target - self.current) < 1e-9:
+            self.label.setText(self.formatter(target))
+            return
+        self.anim.setStartValue(self.current)
+        self.anim.setEndValue(target)
+        self.anim.start()
+
+
+def fade_in(widget, duration=240):
+    """Aparece suavemente (opacidade 0 -> 1); o efeito é removido no fim para não pesar."""
+    effect = QGraphicsOpacityEffect(widget)
+    widget.setGraphicsEffect(effect)
+    anim = QPropertyAnimation(effect, b"opacity", widget)
+    anim.setDuration(duration)
+    anim.setStartValue(0.0)
+    anim.setEndValue(1.0)
+    anim.setEasingCurve(QEasingCurve.Type.OutCubic)
+    anim.finished.connect(lambda: widget.setGraphicsEffect(None))
+    anim.start(QAbstractAnimation.DeletionPolicy.DeleteWhenStopped)
+    return anim
 
 
 class DataStore:
@@ -153,7 +251,7 @@ class EmployeeDialog(QDialog):
         layout.addSpacing(6)
 
         layout.addWidget(make_label("LOJA", "fieldLabel"))
-        self.store_input = QComboBox()
+        self.store_input = make_combo()
         self.store_input.addItems(STORES)
         layout.addWidget(self.store_input)
         layout.addSpacing(18)
@@ -252,7 +350,7 @@ class MainWindow(QMainWindow):
             self.nav_group.addButton(button, index)
             layout.addWidget(button)
         self.nav_group.button(0).setChecked(True)
-        self.nav_group.idClicked.connect(self.pages.setCurrentIndex)
+        self.nav_group.idClicked.connect(self.switch_page)
 
         layout.addStretch()
 
@@ -266,6 +364,12 @@ class MainWindow(QMainWindow):
         bottom.addWidget(make_label("MIX MODA  •  CONTROLE INTERNO", "sideFooter"))
         layout.addLayout(bottom)
         return side
+
+    def switch_page(self, index):
+        if index == self.pages.currentIndex():
+            return
+        self.pages.setCurrentIndex(index)
+        self.page_fade = fade_in(self.pages.currentWidget())
 
     def page_header(self, title, subtitle, actions=()):
         row = QHBoxLayout()
@@ -306,9 +410,10 @@ class MainWindow(QMainWindow):
         body.addWidget(card.foot_label)
         row.addWidget(stripe)
         row.addLayout(body, 1)
+        HoverShadow(card)
         return card
 
-    def make_table(self, headers, stretch=()):
+    def make_table(self, headers, stretch=(), right=()):
         table = QTableWidget(0, len(headers))
         table.setHorizontalHeaderLabels(headers)
         table.setAlternatingRowColors(True)
@@ -320,9 +425,13 @@ class MainWindow(QMainWindow):
         table.setShowGrid(False)
         header = table.horizontalHeader()
         header.setHighlightSections(False)
+        header.setDefaultAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         for col in range(len(headers)):
             mode = QHeaderView.ResizeMode.Stretch if col in stretch else QHeaderView.ResizeMode.ResizeToContents
             header.setSectionResizeMode(col, mode)
+        for col in right:
+            table.horizontalHeaderItem(col).setTextAlignment(
+                Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         return table
 
     def make_empty_state(self, text):
@@ -331,7 +440,7 @@ class MainWindow(QMainWindow):
         return label
 
     def make_store_filter(self, on_change):
-        combo = QComboBox()
+        combo = make_combo()
         combo.addItem(ALL_STORES)
         combo.addItems(STORES)
         combo.setMinimumWidth(190)
@@ -375,6 +484,17 @@ class MainWindow(QMainWindow):
             grid.setColumnStretch(col, 1)
         layout.addLayout(grid)
         layout.addStretch()
+
+        # Números que "contam" até o valor novo sempre que o painel é atualizado.
+        self.counters = {
+            "employees": CountUp(self.card_employees.value_label, lambda v: str(round(v))),
+            "entries": CountUp(self.card_entries.value_label, lambda v: str(round(v))),
+            "balance": CountUp(self.card_balance.value_label, lambda v: fmt_hours(v, signed=True),
+                               colored=True),
+        }
+        for name, card in self.store_cards.items():
+            self.counters[name] = CountUp(card.value_label, lambda v: fmt_hours(v, signed=True),
+                                          colored=True)
         return page
 
     def entries_page(self):
@@ -397,16 +517,19 @@ class MainWindow(QMainWindow):
         for col, text in enumerate(["FUNCIONÁRIO", "DATA", "HORAS (+/-)", "OBSERVAÇÃO"]):
             grid.addWidget(make_label(text, "fieldLabel"), 2, col)
 
-        self.entry_employee = QComboBox()
+        self.entry_employee = make_combo()
         self.entry_date = QDateEdit()
         self.entry_date.setCalendarPopup(True)
         self.entry_date.setDisplayFormat("dd/MM/yyyy")
         self.entry_date.setDate(QDate.currentDate())
+        self.entry_date.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.style_calendar(self.entry_date.calendarWidget())
         self.entry_hours = QDoubleSpinBox()
         self.entry_hours.setRange(-24.0, 24.0)
         self.entry_hours.setDecimals(2)
         self.entry_hours.setSingleStep(0.5)
         self.entry_hours.setSuffix(" h")
+        self.entry_hours.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.NoButtons)
         self.entry_note = QLineEdit()
         self.entry_note.setPlaceholderText("Ex.: Horas extras de fechamento")
         self.entry_note.returnPressed.connect(self.add_entry)
@@ -416,14 +539,15 @@ class MainWindow(QMainWindow):
         grid.addWidget(self.entry_date, 3, 1)
         grid.addWidget(self.entry_hours, 3, 2)
         grid.addWidget(self.entry_note, 3, 3)
-        hint = make_label("Use valores positivos para horas extras e negativos para descontos ou compensações.",
-                          "muted")
-        grid.addWidget(hint, 4, 0, 1, 3)
+        hint = make_label("Positivo = hora extra  ·  negativo = desconto", "muted")
+        grid.addWidget(hint, 4, 0, 1, 2)
+        grid.addLayout(self.step_chips(), 4, 2)
         grid.addWidget(self.add_entry_btn, 4, 3, Qt.AlignmentFlag.AlignRight)
         grid.setColumnStretch(0, 3)
         grid.setColumnStretch(1, 2)
-        grid.setColumnStretch(2, 2)
+        grid.setColumnStretch(2, 3)
         grid.setColumnStretch(3, 4)
+        HoverShadow(form, blur=20, y=3, hover_blur=20, hover_y=3)
         layout.addWidget(form)
 
         bar = QHBoxLayout()
@@ -437,11 +561,40 @@ class MainWindow(QMainWindow):
         layout.addLayout(bar)
 
         self.entries_table = self.make_table(
-            ["DATA", "FUNCIONÁRIO", "LOJA", "HORAS", "OBSERVAÇÃO"], stretch=(1, 4))
+            ["DATA", "FUNCIONÁRIO", "LOJA", "HORAS", "OBSERVAÇÃO"], stretch=(1, 4), right=(3,))
         self.entries_empty = self.make_empty_state("Nenhum lançamento por aqui ainda.")
         layout.addWidget(self.entries_table, 1)
         layout.addWidget(self.entries_empty, 1)
         return page
+
+    def step_chips(self):
+        """Botões de passo rápido (−1, −0,5, +0,5, +1) para o campo de horas."""
+        row = QHBoxLayout()
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(6)
+        for delta, text in ((-1.0, "−1"), (-0.5, "−0,5"), (0.5, "+0,5"), (1.0, "+1")):
+            chip = make_button(text, "chipNegative" if delta < 0 else "chipButton",
+                               lambda d=delta: self.step_hours(d))
+            chip.setToolTip(f"{'Descontar' if delta < 0 else 'Somar'} {abs(delta):g} h".replace(".", ","))
+            row.addWidget(chip, 1)
+        return row
+
+    def step_hours(self, delta):
+        self.entry_hours.setValue(max(-24.0, min(24.0, self.entry_hours.value() + delta)))
+
+    @staticmethod
+    def style_calendar(calendar):
+        """Calendário limpo: sem coluna de semanas e com fim de semana em vermelho da marca."""
+        calendar.setGridVisible(False)
+        calendar.setVerticalHeaderFormat(QCalendarWidget.VerticalHeaderFormat.NoVerticalHeader)
+        weekend = QTextCharFormat()
+        weekend.setForeground(QColor(theme.RED_DARK))
+        calendar.setWeekdayTextFormat(Qt.DayOfWeek.Saturday, weekend)
+        calendar.setWeekdayTextFormat(Qt.DayOfWeek.Sunday, weekend)
+        header = QTextCharFormat()
+        header.setForeground(QColor(theme.GOLD))
+        header.setBackground(QColor(theme.YELLOW_PALE))
+        calendar.setHeaderTextFormat(header)
 
     def employees_page(self):
         page = QWidget()
@@ -464,7 +617,7 @@ class MainWindow(QMainWindow):
         filter_row.addStretch()
         layout.addLayout(filter_row)
 
-        self.employees_table = self.make_table(["FUNCIONÁRIO", "LOJA", "SALDO ATUAL"], stretch=(0,))
+        self.employees_table = self.make_table(["FUNCIONÁRIO", "LOJA", "SALDO ATUAL"], stretch=(0,), right=(2,))
         self.employees_empty = self.make_empty_state("Nenhum funcionário cadastrado ainda.")
         layout.addWidget(self.employees_table, 1)
         layout.addWidget(self.employees_empty, 1)
@@ -493,24 +646,19 @@ class MainWindow(QMainWindow):
         self.entry_employee.setEnabled(bool(self.store.employees()))
         self.add_entry_btn.setEnabled(bool(self.store.employees()))
 
-    @staticmethod
-    def paint_value(label, text, value):
-        label.setText(text)
-        label.setStyleSheet(f"color: {tone_color(value)};")
-
     def refresh_dashboard(self):
         employees = self.store.employees()
         entries = self.store.entries()
         total = sum(float(e.get("hours", 0)) for e in entries)
-        self.card_employees.value_label.setText(str(len(employees)))
-        self.card_entries.value_label.setText(str(len(entries)))
-        self.paint_value(self.card_balance.value_label, fmt_hours(total, signed=True), total)
+        self.counters["employees"].go(len(employees))
+        self.counters["entries"].go(len(entries))
+        self.counters["balance"].go(total)
         for store_name in STORES:
             group = [e for e in employees if e["store"] == store_name]
             ids = {e["id"] for e in group}
             balance = sum(float(x.get("hours", 0)) for x in entries if x.get("employee_id") in ids)
+            self.counters[store_name].go(balance)
             card = self.store_cards[store_name]
-            self.paint_value(card.value_label, fmt_hours(balance, signed=True), balance)
             card.foot_label.setText("1 funcionário" if len(group) == 1 else f"{len(group)} funcionários")
 
     def refresh_employees(self):
@@ -699,14 +847,40 @@ class MainWindow(QMainWindow):
                                     f"Planilha exportada com sucesso!\n\n{filename}")
 
 
+def apply_light_palette(app):
+    """Força o tema claro: sem isso, listas, calendário e menus herdam o tema escuro do sistema."""
+    try:
+        app.styleHints().setColorScheme(Qt.ColorScheme.Light)  # Qt 6.8+
+    except AttributeError:
+        pass
+    colors = {
+        QPalette.ColorRole.Window: theme.BG,
+        QPalette.ColorRole.WindowText: theme.INK,
+        QPalette.ColorRole.Base: "#FFFFFF",
+        QPalette.ColorRole.AlternateBase: theme.YELLOW_PALE,
+        QPalette.ColorRole.Text: theme.INK,
+        QPalette.ColorRole.Button: "#F1E9D6",
+        QPalette.ColorRole.ButtonText: "#5A4A2E",
+        QPalette.ColorRole.ToolTipBase: theme.INK,
+        QPalette.ColorRole.ToolTipText: "#FFFFFF",
+        QPalette.ColorRole.Highlight: theme.RED,
+        QPalette.ColorRole.HighlightedText: "#FFFFFF",
+        QPalette.ColorRole.PlaceholderText: "#A99F90",
+        QPalette.ColorRole.Link: theme.RED_DARK,
+    }
+    palette = QPalette()
+    for role, color in colors.items():
+        palette.setColor(role, QColor(color))
+    for role in (QPalette.ColorRole.Text, QPalette.ColorRole.WindowText, QPalette.ColorRole.ButtonText):
+        palette.setColor(QPalette.ColorGroup.Disabled, role, QColor("#A99F90"))
+    app.setPalette(palette)
+
+
 def main():
     app = QApplication(sys.argv)
     app.setApplicationName(APP_NAME)
     app.setStyle("Fusion")
-    palette = app.palette()
-    palette.setColor(QPalette.ColorRole.Highlight, QColor(theme.RED))
-    palette.setColor(QPalette.ColorRole.HighlightedText, QColor("#FFFFFF"))
-    app.setPalette(palette)
+    apply_light_palette(app)
     app.setStyleSheet(theme.build_stylesheet())
     window = MainWindow()
     window.show()
